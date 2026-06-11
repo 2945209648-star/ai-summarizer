@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 文章总结器</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="app-layout">
+
+        <!-- ===== 左侧：主区域 ===== -->
+        <main class="main-area">
+            <div class="container">
+
+                <!-- 头部 -->
+                <header class="header">
+                    <div class="logo">
+                        <span class="logo-icon">📝</span>
+                        <h1>AI 文章总结器</h1>
+                    </div>
+                    <p class="subtitle">粘贴文章或输入链接，AI 帮你秒读精华</p>
+                </header>
+
+                <!-- API 状态提示 -->
+                {% if not api_ready %}
+                <div class="alert alert-error">
+                    ⚠️ DeepSeek API 未配置。请在 <code>.env</code> 文件中设置 <code>DEEPSEEK_API_KEY</code>，然后重启应用。
+                </div>
+                {% endif %}
+
+                <!-- ===== 输入区域 ===== -->
+                <section class="input-section">
+                    <!-- URL 输入 -->
+                    <div class="input-row">
+                        <label>🔗 文章链接（可选）</label>
+                        <div class="url-input-group">
+                            <input type="url" id="urlInput"
+                                   placeholder="https://example.com/article"
+                                   {% if not api_ready %}disabled{% endif %}>
+                            <button id="fetchBtn" class="btn btn-outline"
+                                    {% if not api_ready %}disabled{% endif %}>抓取</button>
+                        </div>
+                    </div>
+
+                    <!-- 文件上传（新增） -->
+                    <div class="input-row">
+                        <label>📂 上传文件提取文字</label>
+                        <div class="upload-zone" id="uploadZone"
+                             {% if not api_ready %}style="opacity:0.5;pointer-events:none;"{% endif %}>
+                            <input type="file" id="fileInput" accept=".txt,.docx,.pdf,.pptx"
+                                   {% if not api_ready %}disabled{% endif %}>
+                            <div class="upload-content">
+                                <span class="upload-icon">📁</span>
+                                <p class="upload-text">拖拽文件到此处，或点击选择</p>
+                                <p class="upload-hint">支持 .txt / .docx / .pdf / .pptx（最大 10MB）</p>
+                            </div>
+                        </div>
+                        <p class="upload-status" id="uploadStatus" style="display:none;"></p>
+                    </div>
+
+                    <!-- 文本输入 -->
+                    <div class="input-row">
+                        <label>📄 或直接粘贴文章内容</label>
+                        <textarea id="contentInput" rows="10"
+                                  placeholder="请粘贴需要总结的文章内容（至少50字）..."
+                                  {% if not api_ready %}disabled{% endif %}></textarea>
+                        <p class="char-count"><span id="charCount">0</span> 字</p>
+                    </div>
+
+                    <!-- 定制总结方向（新增） -->
+                    <div class="input-row">
+                        <label>🎯 定制总结方向（可选）</label>
+                        <input type="text" id="focusInput"
+                               placeholder="例如：从商业角度分析 / 重点关注技术原理 / 提炼可操作建议 / 用通俗语言解释..."
+                               {% if not api_ready %}disabled{% endif %}>
+                        <p class="hint">留空则使用默认全面总结。填写后 AI 会从你指定的角度侧重分析。</p>
+                    </div>
+
+                    <!-- 选项行 -->
+                    <div class="options-row">
+                        <div class="length-options">
+                            <label>📏 摘要长度：</label>
+                            <label class="radio-label">
+                                <input type="radio" name="length" value="短">
+                                <span>短</span>
+                            </label>
+                            <label class="radio-label">
+                                <input type="radio" name="length" value="中" checked>
+                                <span>中</span>
+                            </label>
+                            <label class="radio-label">
+                                <input type="radio" name="length" value="详">
+                                <span>详</span>
+                            </label>
+                        </div>
+                        <button id="summarizeBtn" class="btn btn-primary"
+                                {% if not api_ready %}disabled{% endif %}>
+                            ✨ 生成摘要
+                        </button>
+                    </div>
+                </section>
+
+                <!-- 加载动画 -->
+                <div id="loading" class="loading" style="display: none;">
+                    <div class="spinner"></div>
+                    <p>AI 正在分析文章...</p>
+                </div>
+
+                <!-- 错误提示 -->
+                <div id="errorBox" class="alert alert-error" style="display: none;"></div>
+
+                <!-- 结果区域 -->
+                <section id="resultSection" class="result-section" style="display: none;">
+                    <!-- 文章信息 -->
+                    <div class="article-info">
+                        <span class="info-badge" id="titleBadge"></span>
+                        <span class="info-badge" id="wordsBadge"></span>
+                        <span class="info-badge" id="focusBadge" style="display:none;"></span>
+                    </div>
+
+                    <!-- 摘要卡片 -->
+                    <div class="card summary-card">
+                        <div class="card-header">
+                            <h2>📋 摘要</h2>
+                            <button class="btn btn-small btn-outline"
+                                    onclick="copyText('summaryText')">📋 复制</button>
+                        </div>
+                        <div id="summaryText" class="card-body"></div>
+                    </div>
+
+                    <!-- 关键要点卡片 -->
+                    <div class="card points-card">
+                        <div class="card-header">
+                            <h2>🎯 关键要点</h2>
+                        </div>
+                        <ul id="keyPointsList" class="key-points"></ul>
+                    </div>
+
+                    <!-- 操作按钮 -->
+                    <div class="action-buttons">
+                        <button class="btn btn-outline" onclick="location.reload()">
+                            🔄 重新总结
+                        </button>
+                        <button class="btn btn-outline" onclick="copyAll()">
+                            📋 复制全部
+                        </button>
+                    </div>
+                </section>
+            </div>
+        </main>
+
+        <!-- ===== 右侧：上下文记忆面板（新增） ===== -->
+        <aside class="memory-panel" id="memoryPanel">
+            <div class="memory-header">
+                <h3>🧠 上下文记忆</h3>
+                <span class="memory-count" id="memoryCount">0 篇</span>
+            </div>
+            <div class="memory-hint">
+                连续总结多篇文章时，AI 会自动关联之前的内容，发现跨文章的联系与矛盾。
+            </div>
+            <div class="memory-list" id="memoryList">
+                <p class="memory-empty">暂无记忆，总结第一篇文章后这里会出现历史记录</p>
+            </div>
+            <div class="memory-footer">
+                <button class="btn btn-small btn-outline" id="refreshMemoryBtn">
+                    🔄 刷新
+                </button>
+                <button class="btn btn-small btn-danger" id="clearMemoryBtn">
+                    🗑 清空记忆
+                </button>
+            </div>
+        </aside>
+
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
